@@ -2,7 +2,7 @@
 
 A reusable, security-conscious GitHub Actions starter kit for professional Python repositories.
 
-The repository itself is a **template collection**, not a distributable Python package. Workflows therefore validate the templates without assuming that this repository contains `pyproject.toml`, `requirements.txt`, `src/`, or `tests/`. When copied into a Python project, the Python-specific jobs activate automatically when the relevant files exist.
+The repository itself is a **template collection**, not a distributable Python package. Workflows therefore validate the templates without assuming that this repository contains `pyproject.toml`, `requirements.txt`, `src/`, `tests/`, or a `Dockerfile`. When copied into a Python project, the Python-specific jobs activate automatically when the relevant files exist.
 
 ## Included workflows
 
@@ -11,7 +11,7 @@ The repository itself is a **template collection**, not a distributable Python p
 | [ci.yml](.github/workflows/ci.yml) | Push, PR, manual | actionlint, yamllint, ShellCheck, Ruff, MyPy, pytest and coverage when applicable |
 | [security.yml](.github/workflows/security.yml) | Push, PR, weekly schedule, manual | Gitleaks, pip-audit, Bandit, CodeQL and dependency license report |
 | [release.yml](.github/workflows/release.yml) | Version tag, manual | Build, validate and publish to TestPyPI/PyPI with OIDC |
-| [docker.yml](.github/workflows/docker.yml) | Push, PR, tag, manual | Build Docker images; publish only for version tags or explicit manual opt-in |
+| [docker.yml](.github/workflows/docker.yml) | Push, PR, tag, manual | Build Docker images when a root Dockerfile exists; publish only for version tags or explicit manual opt-in |
 | [docs.yml](.github/workflows/docs.yml) | Docs changes, PR, manual | MkDocs validation and GitHub Pages deployment |
 | [deps-update.yml](.github/workflows/deps-update.yml) | Weekly schedule, manual | Dependency audit/report; Dependabot owns update PRs |
 | [automation.yml](.github/workflows/automation.yml) | Issues, PRs, reviews, weekly schedule | Labels, size labels, welcome messages, stale management and guarded Dependabot auto-merge |
@@ -55,14 +55,15 @@ For PyPI, configure Trusted Publishing on PyPI using the repository, workflow fi
 
 ### 4. Docker publishing behavior
 
+- Docker jobs are skipped unless a root-level `Dockerfile` exists.
 - Pull requests and ordinary branch pushes build without publishing.
 - Version tags matching `v*.*.*` publish to GHCR.
 - Manual runs publish only when the `push` input is explicitly checked.
-- Trivy and the smoke test run only after an image has been published.
+- Trivy and the image pull test run only after an image has been published.
 
 ### 5. Dependency updates
 
-Dependabot is the single source of automated dependency update PRs. Configure its ecosystems in [dependabot.yml](.github/dependabot.yml). The `deps-update.yml` workflow provides an audit/report and does not create a second competing update PR stream.
+Dependabot is the single source of automated dependency update PRs. The current [dependabot.yml](.github/dependabot.yml) tracks GitHub Actions used by this template. Add the `pip` and/or `docker` ecosystem entries only when the target repository actually contains Python dependency manifests or a Dockerfile. The `deps-update.yml` workflow provides an audit/report and does not create a second competing update PR stream.
 
 ### 6. Repository setup helper
 
