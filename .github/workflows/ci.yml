@@ -43,17 +43,18 @@ jobs:
         run: python -m compileall -q scripts
 
   python-quality:
-    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && hashFiles('pyproject.toml') != ''
-    name: Python quality
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: Python quality (when this repository contains a package)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: hashFiles('pyproject.toml') != ''
         with:
           python-version: "3.12"
-          cache: pip
-      - name: Install project
+      - name: Install project and development tools
+        if: hashFiles('pyproject.toml') != ''
         run: |
           python -m pip install --upgrade pip
           if grep -q '^\[project.optional-dependencies\]' pyproject.toml; then
@@ -63,8 +64,10 @@ jobs:
             python -m pip install ruff mypy pytest pytest-cov
           fi
       - name: Ruff lint
+        if: hashFiles('pyproject.toml') != ''
         run: ruff check .
       - name: Ruff format
+        if: hashFiles('pyproject.toml') != ''
         run: ruff format --check .
       - name: MyPy
         if: hashFiles('src/**/*.py') != ''
