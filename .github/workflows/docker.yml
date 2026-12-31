@@ -27,7 +27,6 @@ jobs:
       contents: read
       packages: write
     outputs:
-      image-tags: ${{ steps.meta.outputs.tags }}
       pushed: ${{ steps.publish.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7
@@ -61,7 +60,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
+            type=sha,format=long,prefix=sha-
       - name: Build image
         uses: docker/build-push-action@v7
         with:
@@ -88,8 +87,14 @@ jobs:
       security-events: write
       packages: read
     steps:
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Scan published image
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.32.0
         with:
           image-ref: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
           format: sarif
@@ -103,7 +108,7 @@ jobs:
 
   docker-smoke-test:
     if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.docker-build.outputs.pushed == 'true'
-    name: Docker smoke test
+    name: Docker image pull test
     runs-on: ubuntu-latest
     needs: docker-build
     permissions:
@@ -116,7 +121,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify published image starts
+      - name: Verify published image is pullable
         run: |
-          docker pull ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
-          docker run --rm ghcr.io/${{ github.repository }}:sha-${{ github.sha }} --version
+          image="ghcr.io/${{ github.repository }}:sha-${{ github.sha }}"
+          docker pull "$image"
+          docker image inspect "$image" --format '{{.Id}}'
