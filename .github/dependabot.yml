@@ -16,14 +16,3 @@ updates:
       actions:
         patterns:
           - "*"
-
-  # Keep Docker base images current when a Dockerfile is present.
-  - package-ecosystem: "docker"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    labels:
-      - "dependencies"
-      - "docker"
-    commit-message:
-      prefix: "chore(docker)"
