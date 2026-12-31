@@ -16,11 +16,8 @@ jobs:
     name: Python benchmarks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v7
-        if: hashFiles('pyproject.toml') != '' && hashFiles('tests/benchmarks/**/*.py') != ''
       - uses: actions/setup-python@v7
         if: hashFiles('pyproject.toml') != '' && hashFiles('tests/benchmarks/**/*.py') != ''
         with:
@@ -46,7 +43,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        if: hashFiles('pyproject.toml') != ''
       - uses: actions/setup-python@v7
         if: hashFiles('pyproject.toml') != ''
         with:
@@ -65,7 +61,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        if: hashFiles('pyproject.toml') != '' && hashFiles('tests/**/*.py') != ''
       - uses: actions/setup-python@v7
         if: hashFiles('pyproject.toml') != '' && hashFiles('tests/**/*.py') != ''
         with:
