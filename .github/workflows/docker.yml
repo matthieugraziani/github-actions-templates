@@ -20,7 +20,7 @@ permissions:
 jobs:
   docker-build:
     if: vars.ENABLE_GITHUB_ACTIONS == 'true'
-    name: Build Docker image
+    name: Build Docker image (when Dockerfile exists)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -30,19 +30,23 @@ jobs:
       pushed: ${{ steps.publish.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-      - name: Decide whether to publish
+      - name: Decide whether a Docker build and publish are applicable
         id: publish
         shell: bash
         env:
           DISPATCH_PUSH: ${{ inputs.push }}
+          DOCKERFILE_PRESENT: ${{ hashFiles('Dockerfile') != '' }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]] || [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch && "${DISPATCH_PUSH}" == true ]]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          enabled=false
+          if [[ "$DOCKERFILE_PRESENT" == true ]] && { [[ "$GITHUB_REF" == refs/tags/v* ]] || [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$DISPATCH_PUSH" == true ]]; }; then
+            enabled=true
           fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+          echo "Dockerfile present: $DOCKERFILE_PRESENT"
+          echo "Publish enabled: $enabled"
+      - name: Set up Docker Buildx
+        if: hashFiles('Dockerfile') != ''
+        uses: docker/setup-buildx-action@v4
       - name: Login to GHCR
         if: steps.publish.outputs.enabled == 'true'
         uses: docker/login-action@v4
@@ -51,6 +55,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Image metadata
+        if: hashFiles('Dockerfile') != ''
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -62,20 +67,24 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=long,prefix=sha-
       - name: Build image
+        if: hashFiles('Dockerfile') != ''
         uses: docker/build-push-action@v7
         with:
           context: .
           push: ${{ steps.publish.outputs.enabled == 'true' }}
+          load: ${{ steps.publish.outputs.enabled != 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ steps.publish.outputs.enabled == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+      - name: Verify local image build
+        if: hashFiles('Dockerfile') != '' && steps.publish.outputs.enabled != 'true'
+        run: docker image inspect ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
       - name: Build summary
         run: |
           echo "## Docker build" >> "$GITHUB_STEP_SUMMARY"
           echo "Publish enabled: ${{ steps.publish.outputs.enabled }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Tags: ${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
 
   docker-scan:
     if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.docker-build.outputs.pushed == 'true'
