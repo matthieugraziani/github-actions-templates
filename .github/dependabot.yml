@@ -1,31 +1,7 @@
 version: 2
 
 updates:
-  # ── Dépendances Python ─────────────────────
-  - package-ecosystem: "pip"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
-      timezone: "Europe/Paris"
-    labels:
-      - "dependencies"
-      - "python"
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      # Grouper les mises à jour mineures ensemble
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-    ignore:
-      # Ne pas mettre à jour automatiquement les majeurs
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-
-  # ── GitHub Actions ─────────────────────────
+  # GitHub Actions versions used by the templates.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -41,7 +17,7 @@ updates:
         patterns:
           - "*"
 
-  # ── Docker ─────────────────────────────────
+  # Keep Docker base images current when a Dockerfile is present.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
