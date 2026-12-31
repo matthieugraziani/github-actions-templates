@@ -27,7 +27,9 @@ jobs:
           fail: false
 
   build-docs:
-    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name != 'pull_request'
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    outputs:
+      has_config: ${{ steps.docs-config.outputs.has_config }}
     name: Build MkDocs
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -38,19 +40,34 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Detect MkDocs configuration
+        id: docs-config
+        shell: bash
+        run: |
+          if [[ -f mkdocs.yml ]]; then
+            echo "has_config=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_config=false" >> "$GITHUB_OUTPUT"
+            echo "No mkdocs.yml found; MkDocs build and deployment are not applicable."
+            echo "## Documentation" >> "$GITHUB_STEP_SUMMARY"
+            echo "MkDocs skipped: no mkdocs.yml configuration found." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Install documentation dependencies
+        if: steps.docs-config.outputs.has_config == 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install mkdocs-material mkdocs-autorefs 'mkdocstrings[python]' mkdocs-git-revision-date-localized-plugin mkdocs-minify-plugin
       - name: Build documentation
+        if: steps.docs-config.outputs.has_config == 'true'
         run: mkdocs build --strict
       - name: Upload Pages artifact
+        if: steps.docs-config.outputs.has_config == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site/
 
   deploy-docs:
-    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build-docs.outputs.has_config == 'true'
     name: Deploy to GitHub Pages
     runs-on: ubuntu-latest
     needs: build-docs
