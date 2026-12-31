@@ -1,28 +1,24 @@
 #!/usr/bin/env bash
-# scripts/setup-repo.sh
-# Configure les secrets et paramètres GitHub pour le repo
-# Usage: bash scripts/setup-repo.sh <owner/repo>
+# Configure baseline repository settings.
+# Usage: bash scripts/setup-repo.sh [owner/repository]
+set -Eeuo pipefail
 
-set -euo pipefail
+if ! command -v gh >/dev/null 2>&1; then
+  echo "ERROR: GitHub CLI (gh) is required." >&2
+  exit 1
+fi
 
-REPO="${1:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
+REPO="${1:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
+if [[ ! "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+  echo "ERROR: expected repository in owner/name format, got: $REPO" >&2
+  exit 1
+fi
 
-echo "🔧 Configuration du repo : $REPO"
+echo "Configuring repository: $REPO"
+echo "Checking GitHub CLI authentication..."
+gh auth status
 
-# ── Branch protection ──────────────────────────
-echo "📌 Configuration de la protection de branche (main)..."
-gh api "repos/$REPO/branches/main/protection" \
-  --method PUT \
-  --field required_status_checks='{"strict":true,"contexts":["Tests Python 3.12","Lint & Format","Type Check (mypy)"]}' \
-  --field enforce_admins=false \
-  --field required_pull_request_reviews='{"required_approving_review_count":1,"dismiss_stale_reviews":true}' \
-  --field restrictions=null \
-  --field allow_force_pushes=false \
-  --field allow_deletions=false \
-  2>/dev/null && echo "  ✅ Protection de branche configurée" || echo "  ⚠️ Erreur — vérifiez les permissions"
-
-# ── Labels ─────────────────────────────────────
-echo "🏷️  Création des labels..."
+echo "Creating/updating labels..."
 declare -A LABELS=(
   ["bug"]="d73a4a"
   ["enhancement"]="a2eeef"
@@ -36,33 +32,39 @@ declare -A LABELS=(
   ["size/M"]="7f6f00"
   ["size/L"]="b45309"
   ["size/XL"]="b91c1c"
-  ["📦 dependencies"]="0075ca"
-  ["🔒 security"]="ee0701"
-  ["⚙️ ci/cd"]="e4e669"
-  ["📚 docs"]="0075ca"
-  ["🧪 tests"]="7057ff"
 )
 
 for label in "${!LABELS[@]}"; do
   color="${LABELS[$label]}"
-  gh label create "$label" --color "$color" --repo "$REPO" 2>/dev/null \
-    || gh label edit "$label" --color "$color" --repo "$REPO" 2>/dev/null \
-    || true
+  if ! gh label create "$label" --color "$color" --repo "$REPO" 2>/dev/null; then
+    gh label edit "$label" --color "$color" --repo "$REPO"
+  fi
 done
-echo "  ✅ Labels créés"
 
-# ── Environments ───────────────────────────────
-echo "🌍 Création des environnements..."
-for env in "testpypi" "pypi" "github-pages"; do
-  gh api "repos/$REPO/environments/$env" --method PUT 2>/dev/null || true
+echo "Creating GitHub environments..."
+for environment in testpypi pypi github-pages; do
+  gh api "repos/$REPO/environments/$environment" --method PUT >/dev/null
 done
-echo "  ✅ Environnements créés (configurer les secrets manuellement)"
 
-# ── Secrets recommandés ────────────────────────
-echo ""
-echo "📋 Secrets à configurer manuellement dans Settings > Secrets :"
-echo "   - SLACK_WEBHOOK_URL   : Webhook Slack pour les notifications"
-echo "   - CODECOV_TOKEN       : Token Codecov pour la couverture"
-echo ""
-echo "✅ Setup terminé pour $REPO"
-echo "🔗 Voir : https://github.com/$REPO/settings"
+cat <<'EOF'
+
+Repository variables and secrets
+--------------------------------
+Create this repository VARIABLE manually:
+  ENABLE_GITHUB_ACTIONS=true
+
+The workflows are disabled when this variable is unset or false.
+Optional secret:
+  SLACK_WEBHOOK_URL
+
+For PyPI/TestPyPI, configure Trusted Publishing and matching GitHub
+environments. Do not store long-lived PyPI tokens in repository secrets.
+
+Branch protection is intentionally not changed automatically. Configure
+required pull-request reviews and the current required check
+"Validate workflow templates" after confirming the workflow is enabled.
+
+EOF
+
+echo "Setup completed for $REPO"
+echo "Settings: https://github.com/$REPO/settings"
