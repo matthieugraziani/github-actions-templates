@@ -18,12 +18,28 @@ permissions:
 jobs:
   pre-release-check:
     if: vars.ENABLE_GITHUB_ACTIONS == 'true'
-    name: Validate release version
+    name: Detect package and validate release version
     runs-on: ubuntu-latest
+    outputs:
+      package_available: ${{ steps.detect.outputs.available }}
     steps:
       - uses: actions/checkout@v7
+      - name: Detect Python package metadata
+        id: detect
+        shell: bash
+        run: |
+          if [[ -f pyproject.toml ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "No pyproject.toml found; release publishing is not applicable to this template-only repository."
+          fi
+      - uses: actions/setup-python@v7
+        if: steps.detect.outputs.available == 'true'
+        with:
+          python-version: "3.12"
       - name: Validate tag when triggered by a tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.detect.outputs.available == 'true' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           set -euo pipefail
@@ -33,11 +49,9 @@ jobs:
             echo "Tag $tag_version does not match pyproject version $package_version"
             exit 1
           }
-      - name: Require package metadata
-        run: test -f pyproject.toml
 
   build:
-    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.pre-release-check.outputs.package_available == 'true'
     name: Build distribution
     runs-on: ubuntu-latest
     needs: pre-release-check
@@ -58,10 +72,10 @@ jobs:
           if-no-files-found: error
 
   publish-testpypi:
-    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name == 'workflow_dispatch' && inputs.environment == 'testpypi'
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.pre-release-check.outputs.package_available == 'true' && github.event_name == 'workflow_dispatch' && inputs.environment == 'testpypi'
     name: Publish to TestPyPI
     runs-on: ubuntu-latest
-    needs: build
+    needs: [pre-release-check, build]
     environment: testpypi
     permissions:
       id-token: write
@@ -75,10 +89,10 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   publish-pypi:
-    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.environment == 'pypi') || startsWith(github.ref, 'refs/tags/v'))
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.pre-release-check.outputs.package_available == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.environment == 'pypi') || startsWith(github.ref, 'refs/tags/v'))
     name: Publish to PyPI
     runs-on: ubuntu-latest
-    needs: build
+    needs: [pre-release-check, build]
     environment: pypi
     permissions:
       id-token: write
@@ -90,10 +104,10 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && startsWith(github.ref, 'refs/tags/v')
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.pre-release-check.outputs.package_available == 'true' && startsWith(github.ref, 'refs/tags/v')
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    needs: publish-pypi
+    needs: [pre-release-check, publish-pypi]
     permissions:
       contents: write
     steps:
