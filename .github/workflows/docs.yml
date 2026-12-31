@@ -1,113 +1,66 @@
-name: 📚 Docs — Build & Deploy
+name: "Documentation — Build & Deploy"
 
 on:
   push:
     branches: [main]
-    paths:
-      - "docs/**"
-      - "src/**"
-      - "*.md"
-      - "mkdocs.yml"
+    paths: ["docs/**", "src/**", "*.md", "mkdocs.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["docs/**", "src/**", "*.md", "mkdocs.yml"]
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
-
-env:
-  ENABLE_GITHUB_ACTIONS: ${{ vars.ENABLE_GITHUB_ACTIONS || 'true' }}
+  contents: read
 
 jobs:
-  # ──────────────────────────────────────────────
-  # 1. Build MkDocs
-  # ──────────────────────────────────────────────
+  check-links:
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name == 'pull_request'
+    name: Check documentation links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --verbose --no-progress '**/*.md'
+          fail: false
+
   build-docs:
-    name: Build Documentation
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name != 'pull_request'
+    name: Build MkDocs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # Pour git-revision-date-localized
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
-
-      - name: Install MkDocs + plugins
+      - name: Install documentation dependencies
         run: |
-          pip install mkdocs-material \
-            mkdocs-autorefs \
-            mkdocstrings[python] \
-            mkdocs-git-revision-date-localized \
-            mkdocs-minify-plugin
-
-      - name: Build
+          python -m pip install --upgrade pip
+          python -m pip install mkdocs-material mkdocs-autorefs 'mkdocstrings[python]' mkdocs-git-revision-date-localized-plugin mkdocs-minify-plugin
+      - name: Build documentation
         run: mkdocs build --strict
-
-      - name: Upload artifact
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: site/
 
-  # ──────────────────────────────────────────────
-  # 2. Deploy GitHub Pages
-  # ──────────────────────────────────────────────
   deploy-docs:
-    name: Deploy → GitHub Pages
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    name: Deploy to GitHub Pages
     runs-on: ubuntu-latest
     needs: build-docs
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
+      - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
-
-  # ──────────────────────────────────────────────
-  # 3. Vérification des liens (linkchecker)
-  # ──────────────────────────────────────────────
-  check-links:
-    name: Vérification des liens
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Link Checker
-        uses: lycheeverse/lychee-action@v2
-        with:
-          args: --verbose --no-progress '**/*.md' '**/*.yml'
-          fail: false  # Warning seulement, pas d'échec CI
-
-  # ──────────────────────────────────────────────
-  # 4. Génération auto du CHANGELOG
-  # ──────────────────────────────────────────────
-  update-changelog:
-    name: Mise à jour CHANGELOG.md
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: git-cliff — Générer CHANGELOG
-        uses: orhun/git-cliff-action@v4
-        with:
-          config: cliff.toml
-          args: --unreleased --prepend CHANGELOG.md
-
-      - name: Commit CHANGELOG si modifié
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md
-          git diff --staged --quiet || git commit -m "docs: mise à jour automatique du CHANGELOG"
-          git push
