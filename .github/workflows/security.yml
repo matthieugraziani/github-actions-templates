@@ -36,8 +36,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Setup Python
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Audit declared Python dependencies
@@ -48,6 +47,7 @@ jobs:
           if [[ -f requirements.txt ]]; then
             pip-audit --requirement requirements.txt
           elif [[ -f pyproject.toml ]]; then
+            python -m pip install .
             pip-audit
           else
             echo "No Python dependency manifest found; audit skipped for this template-only repository."
@@ -67,13 +67,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install bandit
-          if [[ -d src ]]; then
+          if [[ -d src ]] && find src -name '*.py' -print -quit | grep -q .; then
+            python -m pip install bandit
             bandit -r src/ -ll
-          elif [[ -d scripts ]]; then
+          elif [[ -d scripts ]] && find scripts -name '*.py' -print -quit | grep -q .; then
+            python -m pip install bandit
             bandit -r scripts/ -ll
           else
-            echo "No Python source directory found; Bandit skipped."
+            echo "No Python source files found; Bandit skipped."
           fi
 
   codeql:
@@ -111,6 +112,8 @@ jobs:
             python -m pip install pip-licenses
             if [[ -f requirements.txt ]]; then
               python -m pip install -r requirements.txt
+            else
+              python -m pip install .
             fi
             pip-licenses --format=markdown --output-file=LICENSES-DEPENDENCIES.md
           else
