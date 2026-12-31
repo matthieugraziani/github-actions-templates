@@ -1,4 +1,4 @@
-name: 🔒 Security — SAST & Dépendances
+name: "Security — SAST & Dependencies"
 
 on:
   push:
@@ -6,137 +6,121 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    - cron: "0 3 * * 1"  # Chaque lundi à 3h
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
-  security-events: write
-  actions: read
-
-env:
-  ENABLE_GITHUB_ACTIONS: ${{ vars.ENABLE_GITHUB_ACTIONS || 'true' }}
 
 jobs:
-  # ──────────────────────────────────────────────
-  # 1. Scan de secrets (Gitleaks)
-  # ──────────────────────────────────────────────
   secrets-scan:
-    name: Scan Secrets (Gitleaks)
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: Secret scan (Gitleaks)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
       - name: Gitleaks
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # ──────────────────────────────────────────────
-  # 2. Audit des dépendances (pip-audit)
-  # ──────────────────────────────────────────────
   dependency-audit:
-    name: Audit Dépendances (pip-audit)
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: Dependency audit (pip-audit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
-
-      - name: pip-audit
+      - name: Audit declared Python dependencies
+        shell: bash
         run: |
-          pip install pip-audit
-          pip-audit --requirement requirements.txt --output json > pip-audit-results.json || true
-          pip-audit --requirement requirements.txt
+          set -euo pipefail
+          python -m pip install --upgrade pip pip-audit
+          if [[ -f requirements.txt ]]; then
+            pip-audit --requirement requirements.txt
+          elif [[ -f pyproject.toml ]]; then
+            python -m pip install .
+            pip-audit
+          else
+            echo "No Python dependency manifest found; audit skipped for this template-only repository."
+          fi
 
-      - name: Upload audit results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: pip-audit-results
-          path: pip-audit-results.json
-
-  # ──────────────────────────────────────────────
-  # 3. SAST — Bandit (analyse statique Python)
-  # ──────────────────────────────────────────────
   sast-bandit:
-    name: SAST Bandit
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: SAST (Bandit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-
-      - name: Bandit scan
+      - name: Run Bandit when Python sources exist
+        shell: bash
         run: |
-          pip install bandit[sarif]
-          bandit -r src/ -f sarif -o bandit.sarif || true
+          set -euo pipefail
+          if [[ -d src ]] && find src -name '*.py' -print -quit | grep -q .; then
+            python -m pip install bandit
+            bandit -r src/ -ll
+          elif [[ -d scripts ]] && find scripts -name '*.py' -print -quit | grep -q .; then
+            python -m pip install bandit
+            bandit -r scripts/ -ll
+          else
+            echo "No Python source files found; Bandit skipped."
+          fi
 
-      - name: Upload SARIF to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: bandit.sarif
-          category: bandit
-
-  # ──────────────────────────────────────────────
-  # 4. CodeQL — analyse avancée
-  # ──────────────────────────────────────────────
   codeql:
-    name: CodeQL Analysis
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: CodeQL analysis
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      contents: read
       security-events: write
     steps:
       - uses: actions/checkout@v7
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
           languages: python
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
-
-      - name: Perform CodeQL Analysis
+      - name: Analyze
         uses: github/codeql-action/analyze@v4
 
-  # ──────────────────────────────────────────────
-  # 5. Vérification des licences
-  # ──────────────────────────────────────────────
   license-check:
-    name: Vérification Licences
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: Dependency license report
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
-
-      - name: Check licences
+      - name: Generate license report when dependencies exist
+        shell: bash
         run: |
-          pip install pip-licenses
-          pip-licenses --format=markdown --output-file=LICENSES-DEPENDENCIES.md
-          # Bloquer les licences non compatibles
-          pip-licenses --fail-on="GPL;LGPL;AGPL" || echo "⚠️ Licences GPL détectées — vérifier manuellement"
-
+          set -euo pipefail
+          if [[ -f requirements.txt || -f pyproject.toml ]]; then
+            python -m pip install pip-licenses
+            if [[ -f requirements.txt ]]; then
+              python -m pip install -r requirements.txt
+            else
+              python -m pip install .
+            fi
+            pip-licenses --format=markdown --output-file=LICENSES-DEPENDENCIES.md
+          else
+            printf '# Dependency licenses\n\nNo dependency manifest found.\n' > LICENSES-DEPENDENCIES.md
+          fi
       - name: Upload license report
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: licenses-report

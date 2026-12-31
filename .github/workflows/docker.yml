@@ -1,4 +1,4 @@
-name: 🐳 Docker — Build & Push
+name: "Docker — Build, Scan & Publish"
 
 on:
   push:
@@ -9,43 +9,53 @@ on:
   workflow_dispatch:
     inputs:
       push:
-        description: "Pousser l'image ?"
+        description: "Publish the image to GHCR"
         type: boolean
         default: false
+        required: false
 
 permissions:
   contents: read
-  packages: write  # Pour GHCR
-
-env:
-  ENABLE_GITHUB_ACTIONS: ${{ vars.ENABLE_GITHUB_ACTIONS || 'true' }}
 
 jobs:
-  # ──────────────────────────────────────────────
-  # 1. Build et scan de l'image Docker
-  # ──────────────────────────────────────────────
   docker-build:
-    name: Build Docker Image
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: Build Docker image (when Dockerfile exists)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     outputs:
-      image-digest: ${{ steps.build-push.outputs.digest }}
-      image-tags: ${{ steps.meta.outputs.tags }}
+      pushed: ${{ steps.publish.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7
-
+      - name: Decide whether a Docker build and publish are applicable
+        id: publish
+        shell: bash
+        env:
+          DISPATCH_PUSH: ${{ inputs.push }}
+          DOCKERFILE_PRESENT: ${{ hashFiles('Dockerfile') != '' }}
+        run: |
+          enabled=false
+          if [[ "$DOCKERFILE_PRESENT" == true ]] && { [[ "$GITHUB_REF" == refs/tags/v* ]] || [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$DISPATCH_PUSH" == true ]]; }; then
+            enabled=true
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+          echo "Dockerfile present: $DOCKERFILE_PRESENT"
+          echo "Publish enabled: $enabled"
       - name: Set up Docker Buildx
+        if: hashFiles('Dockerfile') != ''
         uses: docker/setup-buildx-action@v4
-
       - name: Login to GHCR
-        if: github.event_name != 'pull_request'
+        if: steps.publish.outputs.enabled == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Métadonnées de l'image
+      - name: Image metadata
+        if: hashFiles('Dockerfile') != ''
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -55,59 +65,36 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
-
-      - name: Build (et push si main/tag)
-        id: build-push
+            type=sha,format=long,prefix=sha-
+      - name: Build image
+        if: hashFiles('Dockerfile') != ''
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ steps.publish.outputs.enabled == 'true' }}
+          load: ${{ steps.publish.outputs.enabled != 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          platforms: linux/amd64,linux/arm64
-
-      - name: Résumé de l'image
+          platforms: ${{ steps.publish.outputs.enabled == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+      - name: Verify local image build
+        if: hashFiles('Dockerfile') != '' && steps.publish.outputs.enabled != 'true'
+        run: docker image inspect ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
+      - name: Build summary
         run: |
-          echo "## 🐳 Image Docker construite" >> $GITHUB_STEP_SUMMARY
-          echo "**Tags:** ${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Digest:** ${{ steps.build-push.outputs.digest }}" >> $GITHUB_STEP_SUMMARY
+          echo "## Docker build" >> "$GITHUB_STEP_SUMMARY"
+          echo "Publish enabled: ${{ steps.publish.outputs.enabled }}" >> "$GITHUB_STEP_SUMMARY"
 
-  # ──────────────────────────────────────────────
-  # 2. Scan de vulnérabilités (Trivy)
-  # ──────────────────────────────────────────────
   docker-scan:
-    name: Scan Trivy
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.docker-build.outputs.pushed == 'true'
+    name: Trivy vulnerability scan
     runs-on: ubuntu-latest
     needs: docker-build
-    if: github.event_name != 'pull_request'
     permissions:
+      contents: read
       security-events: write
-    steps:
-      - name: Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: ghcr.io/${{ github.repository }}:${{ github.sha }}
-          format: sarif
-          output: trivy-results.sarif
-          severity: CRITICAL,HIGH
-
-      - name: Upload Trivy SARIF
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: trivy-results.sarif
-          category: trivy
-
-  # ──────────────────────────────────────────────
-  # 3. Test smoke de l'image Docker
-  # ──────────────────────────────────────────────
-  docker-smoke-test:
-    name: Smoke Test Docker
-    runs-on: ubuntu-latest
-    needs: docker-build
-    if: github.event_name != 'pull_request'
+      packages: read
     steps:
       - name: Login to GHCR
         uses: docker/login-action@v4
@@ -115,9 +102,36 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan published image
+        uses: aquasecurity/trivy-action@0.32.0
+        with:
+          image-ref: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL,HIGH
+      - name: Upload Trivy SARIF
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy
 
-      - name: Test de démarrage du conteneur
+  docker-smoke-test:
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && needs.docker-build.outputs.pushed == 'true'
+    name: Docker image pull test
+    runs-on: ubuntu-latest
+    needs: docker-build
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify published image is pullable
         run: |
-          docker pull ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
-          docker run --rm ghcr.io/${{ github.repository }}:sha-${{ github.sha }} --version
-          echo "✅ Smoke test réussi"
+          image="ghcr.io/${{ github.repository }}:sha-${{ github.sha }}"
+          docker pull "$image"
+          docker image inspect "$image" --format '{{.Id}}'

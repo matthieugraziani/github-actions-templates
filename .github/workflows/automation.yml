@@ -1,49 +1,42 @@
-name: 🤖 Automation — Issues & PRs
+name: "Automation — Issues & Pull Requests"
 
 on:
   issues:
     types: [opened, labeled, closed]
   pull_request:
-    types: [opened, ready_for_review, closed, labeled]
+    types: [opened, synchronize, ready_for_review, closed, labeled]
   pull_request_review:
     types: [submitted]
   issue_comment:
     types: [created]
   schedule:
-    - cron: "0 9 * * 1"  # Lundi 9h — nettoyage hebdo
+    - cron: "0 9 * * 1"
 
 permissions:
-  issues: write
-  pull-requests: write
   contents: read
 
-env:
-  ENABLE_GITHUB_ACTIONS: ${{ vars.ENABLE_GITHUB_ACTIONS || 'true' }}
-
 jobs:
-  # ──────────────────────────────────────────────
-  # 1. Auto-label des PRs selon les fichiers modifiés
-  # ──────────────────────────────────────────────
   auto-label-pr:
-    name: Auto-label PR
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name == 'pull_request' && github.event.action == 'opened'
+    name: Auto-label pull request
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action == 'opened'
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/labeler@v7
         with:
-          repo-token: "${{ secrets.GITHUB_TOKEN }}"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
           configuration-path: .github/labeler.yml
 
-  # ──────────────────────────────────────────────
-  # 2. Vérification taille de PR
-  # ──────────────────────────────────────────────
   pr-size-check:
-    name: Vérification taille PR
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name == 'pull_request'
+    name: Pull request size
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    permissions:
+      pull-requests: write
     steps:
-      - name: Vérifier la taille de la PR
-        uses: CodelyTV/pr-size-labeler@v1
+      - uses: CodelyTV/pr-size-labeler@v1
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           xs_label: "size/XS"
@@ -57,74 +50,53 @@ jobs:
           xl_label: "size/XL"
           fail_if_xl: false
 
-  # ──────────────────────────────────────────────
-  # 3. Welcome message sur les nouvelles issues/PRs
-  # ──────────────────────────────────────────────
   welcome-first-contribution:
-    name: Message de bienvenue
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && ((github.event_name == 'issues' && github.event.action == 'opened') || (github.event_name == 'pull_request' && github.event.action == 'opened'))
+    name: Welcome first-time contributors
     runs-on: ubuntu-latest
-    if: >
-      (github.event_name == 'issues' && github.event.action == 'opened') ||
-      (github.event_name == 'pull_request' && github.event.action == 'opened')
+    permissions:
+      issues: write
+      pull-requests: write
     steps:
       - uses: actions/first-interaction@v3
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           issue-message: |
-            Merci pour votre issue ! 🙏
-            L'équipe examinera votre demande dans les meilleurs délais.
-            En attendant, consultez la [documentation](../../wiki) ou les [issues similaires](../../issues).
+            Merci pour votre issue ! L'équipe l'examinera dès que possible.
           pr-message: |
-            Merci pour votre contribution ! 🎉
-            Votre PR sera examinée dès que possible.
-            Assurez-vous que tous les checks CI sont au vert.
+            Merci pour votre contribution ! Les vérifications CI seront exécutées automatiquement si elles sont activées.
 
-  # ──────────────────────────────────────────────
-  # 4. Fermeture automatique des issues inactives
-  # ──────────────────────────────────────────────
   stale:
-    name: Issues / PRs inactives
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name == 'schedule'
+    name: Mark stale issues and pull requests
     runs-on: ubuntu-latest
-    if: github.event_name == 'schedule'
+    permissions:
+      issues: write
+      pull-requests: write
     steps:
       - uses: actions/stale@v11
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-          stale-issue-message: |
-            Cette issue est inactive depuis 60 jours.
-            Elle sera fermée dans 7 jours sans activité.
-            Commentez pour la garder ouverte.
-          stale-pr-message: |
-            Ce PR est inactif depuis 30 jours.
-            Il sera fermé dans 7 jours sans activité.
-          close-issue-message: "Fermée pour inactivité. Rouvrez si nécessaire."
-          close-pr-message: "Fermé pour inactivité. Rouvrez si nécessaire."
           days-before-issue-stale: 60
           days-before-pr-stale: 30
           days-before-close: 7
-          stale-issue-label: "stale"
-          stale-pr-label: "stale"
-          exempt-issue-labels: "pinned,security,bug"
-          exempt-pr-labels: "pinned,security"
+          stale-issue-label: stale
+          stale-pr-label: stale
+          exempt-issue-labels: pinned,security,bug
+          exempt-pr-labels: pinned,security
 
-  # ──────────────────────────────────────────────
-  # 5. Auto-merge des PRs Dependabot (patch/minor)
-  # ──────────────────────────────────────────────
   auto-merge-dependabot:
-    name: Auto-merge Dependabot
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    name: Auto-merge safe Dependabot updates
     runs-on: ubuntu-latest
-    if: >
-      github.event_name == 'pull_request' &&
-      github.actor == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - name: Fetch Dependabot metadata
-        id: dependabot-metadata
-        uses: dependabot/fetch-metadata@v3
-
-      - name: Auto-merge patch/minor
-        if: >
-          steps.dependabot-metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.dependabot-metadata.outputs.update-type == 'version-update:semver-minor'
+      - uses: dependabot/fetch-metadata@v3
+        id: metadata
+      - name: Enable auto-merge for patch and minor updates
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor'
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

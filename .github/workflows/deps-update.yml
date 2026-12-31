@@ -1,108 +1,44 @@
-name: 📦 Dependencies — Auto-update
+name: "Dependencies — Maintenance Report"
 
 on:
   schedule:
-    - cron: "0 6 * * 1"  # Lundi 6h
+    - cron: "0 6 * * 1"
   workflow_dispatch:
-    inputs:
-      update_type:
-        description: "Type de mise à jour"
-        required: true
-        default: "patch"
-        type: choice
-        options: [patch, minor, major]
 
 permissions:
-  contents: write
-  pull-requests: write
-
-env:
-  ENABLE_GITHUB_ACTIONS: ${{ vars.ENABLE_GITHUB_ACTIONS || 'true' }}
+  contents: read
 
 jobs:
-  # ──────────────────────────────────────────────
-  # 1. Mise à jour pip-compile (requirements)
-  # ──────────────────────────────────────────────
-  update-requirements:
-    name: Update requirements.txt
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: pip-compile — mise à jour
-        run: |
-          pip install pip-tools
-          pip-compile pyproject.toml --upgrade --output-file requirements.txt
-          pip-compile pyproject.toml --extra dev --upgrade --output-file requirements-dev.txt
-
-      - name: Créer PR si changements
-        uses: peter-evans/create-pull-request@v8
-        with:
-          commit-message: "chore(deps): mise à jour automatique des dépendances"
-          title: "⬆️ Mise à jour automatique des dépendances"
-          body: |
-            ## Mise à jour automatique des dépendances
-
-            Ce PR a été créé automatiquement par le workflow de mise à jour.
-
-            ### Changements
-            - `requirements.txt` mis à jour via `pip-compile --upgrade`
-            - `requirements-dev.txt` mis à jour via `pip-compile --upgrade`
-
-            ### Vérifications
-            - [ ] Les tests passent
-            - [ ] Pas de régression détectée
-            - [ ] Licences compatibles
-          branch: chore/deps-update-${{ github.run_number }}
-          labels: dependencies,automated
-          delete-branch: true
-
-  # ──────────────────────────────────────────────
-  # 2. Dependabot config (géré via fichier séparé)
-  # ──────────────────────────────────────────────
-  # Voir .github/dependabot.yml pour la config Dependabot
-  notify-outdated:
-    name: Rapport dépendances obsolètes
+  dependency-report:
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: Report outdated dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
-
-      - name: Installer les dépendances
-        run: pip install -e ".[dev]"
-
-      - name: Vérifier les mises à jour disponibles
-        run: pip list --outdated --format=json > outdated.json
-
-      - name: Résumé des dépendances obsolètes
+      - name: Check dependencies when a manifest exists
+        shell: bash
         run: |
-          python -c "
-          import json
-          data = json.load(open('outdated.json'))
-          if not data:
-              print('✅ Toutes les dépendances sont à jour')
-          else:
-              print(f'⚠️ {len(data)} dépendance(s) obsolète(s):')
-              for pkg in data:
-                  print(f\"  - {pkg['name']}: {pkg['version']} → {pkg['latest_version']}\")
-          "
-
-      - name: Upload rapport
+          set -euo pipefail
+          python -m pip install --upgrade pip pip-audit
+          if [[ -f requirements.txt ]]; then
+            python -m pip install -r requirements.txt
+            python -m pip list --outdated --format=json > outdated.json
+            pip-audit --requirement requirements.txt
+          elif [[ -f pyproject.toml ]]; then
+            python -m pip install .
+            python -m pip list --outdated --format=json > outdated.json
+            pip-audit
+          else
+            printf '[]\n' > outdated.json
+            echo "No Python manifest: Dependabot is the dependency update mechanism for this repository."
+          fi
+      - name: Upload report
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: outdated-deps-report
+          name: outdated-dependencies
           path: outdated.json
