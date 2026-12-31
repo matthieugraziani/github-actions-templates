@@ -1,5 +1,7 @@
 # GitHub Actions Templates
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 A reusable, security-conscious GitHub Actions starter kit for professional Python repositories.
 
 The repository itself is a **template collection**, not a distributable Python package. Workflows therefore validate the templates without assuming that this repository contains `pyproject.toml`, `requirements.txt`, `src/`, or `tests/`. When copied into a Python project, the Python-specific jobs activate automatically when the relevant files exist.
@@ -111,6 +113,10 @@ A successful run with skipped optional steps confirms the template workflow itse
 ## Conventional commits and changelog
 
 The release workflow uses [git-cliff](https://git-cliff.org/) and `cliff.toml`. Recommended prefixes include `feat:`, `fix:`, `perf:`, `docs:`, `refactor:` and `chore:`.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE). See the `LICENSE` file for the full text.
 
 ## References
 
