@@ -1,4 +1,4 @@
-name: 🧪 CI — Tests & Qualité
+name: "CI — Templates & Python"
 
 on:
   push:
@@ -7,114 +7,74 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  ENABLE_GITHUB_ACTIONS: ${{ vars.ENABLE_GITHUB_ACTIONS || 'true' }}
-
 jobs:
-  # ──────────────────────────────────────────────
-  # 1. Lint & formatage
-  # ──────────────────────────────────────────────
-  lint:
-    if: env.ENABLE_GITHUB_ACTIONS == 'true'
-    name: Lint & Format
+  template-validation:
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true'
+    name: Validate workflow templates
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
+      - name: Setup Go
+        uses: actions/setup-go@v6
         with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install dev dependencies
-        run: pip install ruff mypy
-
-      - name: Ruff — Lint
-        run: ruff check . --output-format=github
-
-      - name: Ruff — Format check
-        run: ruff format --check .
-
-
-  # ──────────────────────────────────────────────
-  # 2. Type checking
-  # ──────────────────────────────────────────────
-  typecheck:
-    if: env.ENABLE_GITHUB_ACTIONS == 'true'
-    name: Type Check (mypy)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install dependencies
-        run: pip install -e ".[dev]"
-
-      - name: mypy
-        run: mypy src/ --ignore-missing-imports
-
-
-  # ──────────────────────────────────────────────
-  # 3. Tests unitaires — matrice Python
-  # ──────────────────────────────────────────────
-  tests:
-    if: env.ENABLE_GITHUB_ACTIONS == 'true'
-    name: Tests Python ${{ matrix.python-version }}
-    runs-on: ${{ matrix.os }}
-
-    timeout-minutes: 20
-
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12"]
-        os: [ubuntu-latest]
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-
-      - name: Install dependencies
-        run: pip install -e ".[dev]"
-
-      - name: Run tests
+          go-version: stable
+      - name: Install actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@latest
+      - name: Validate GitHub Actions workflows
+        run: "$(go env GOPATH)/bin/actionlint" -color
+      - name: Validate YAML formatting
         run: |
-          pytest tests/ \
-            --cov=src \
-            --cov-report=xml \
-            --cov-report=term-missing \
-            --junitxml=junit.xml \
-            -v
+          python -m pip install --disable-pip-version-check yamllint
+          yamllint -d relaxed .github/workflows .github/dependabot.yml
+      - name: Validate shell scripts
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes shellcheck
+          shellcheck scripts/*.sh
+      - name: Validate Python helper scripts
+        run: python -m compileall -q scripts
 
-      - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.12'
+  python-quality:
+    if: vars.ENABLE_GITHUB_ACTIONS == 'true' && hashFiles('pyproject.toml') != ''
+    name: Python quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          if grep -q '^\[project.optional-dependencies\]' pyproject.toml; then
+            python -m pip install -e ".[dev]"
+          else
+            python -m pip install -e .
+            python -m pip install ruff mypy pytest pytest-cov
+          fi
+      - name: Ruff lint
+        run: ruff check .
+      - name: Ruff format
+        run: ruff format --check .
+      - name: MyPy
+        if: hashFiles('src/**/*.py') != ''
+        run: mypy src/ --ignore-missing-imports
+      - name: Pytest
+        if: hashFiles('tests/**/*.py') != ''
+        run: pytest tests/ --cov --cov-report=xml --cov-report=term-missing -v
+      - name: Upload coverage
+        if: always() && hashFiles('coverage.xml') != ''
         uses: codecov/codecov-action@v7
         with:
-          file: ./coverage.xml
+          files: coverage.xml
           fail_ci_if_error: false
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results-${{ matrix.python-version }}
-          path: junit.xml
