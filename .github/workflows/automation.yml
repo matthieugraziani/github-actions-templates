@@ -60,10 +60,10 @@ jobs:
     steps:
       - uses: actions/first-interaction@v3
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-          issue-message: |
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          issue_message: |
             Merci pour votre issue ! L'équipe l'examinera dès que possible.
-          pr-message: |
+          pr_message: |
             Merci pour votre contribution ! Les vérifications CI seront exécutées automatiquement si elles sont activées.
 
   stale:
