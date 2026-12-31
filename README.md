@@ -1,140 +1,107 @@
-# 🤖 GitHub Workflows Template
+# GitHub Actions Templates
 
-Template exhaustif des automatisations GitHub Actions pour un projet Python professionnel.
+A reusable, security-conscious GitHub Actions starter kit for professional Python repositories.
 
-## 📋 Workflows inclus
+The repository itself is a **template collection**, not a distributable Python package. Workflows therefore validate the templates without assuming that this repository contains `pyproject.toml`, `requirements.txt`, `src/`, or `tests/`. When copied into a Python project, the Python-specific jobs activate automatically when the relevant files exist.
 
-| Workflow | Déclencheur | Description |
+## Included workflows
+
+| Workflow | Triggers | Purpose |
 |---|---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | push, PR | Tests, lint, type check, couverture |
-| [`release.yml`](.github/workflows/release.yml) | tag `v*.*.*` | Build, publish PyPI, GitHub Release |
-| [`security.yml`](.github/workflows/security.yml) | push, schedule | SAST, audit deps, scan secrets, licences |
-| [`deps-update.yml`](.github/workflows/deps-update.yml) | schedule | Mise à jour auto des dépendances |
-| [`docs.yml`](.github/workflows/docs.yml) | push docs/ | Build MkDocs, deploy GitHub Pages, CHANGELOG |
-| [`automation.yml`](.github/workflows/automation.yml) | issues, PRs | Labels auto, stale, welcome, auto-merge |
-| [`performance.yml`](.github/workflows/performance.yml) | push, PR | Benchmarks, couverture détaillée |
-| [`docker.yml`](.github/workflows/docker.yml) | push, tag | Build multi-arch, scan Trivy, push GHCR |
-| [`notifications.yml`](.github/workflows/notifications.yml) | workflow_run, schedule | Slack, rapport hebdo |
-| [`_reusable-setup.yml`](.github/workflows/_reusable-setup.yml) | `workflow_call` | Job réutilisable (setup Python) |
+| [ci.yml](.github/workflows/ci.yml) | Push, PR, manual | actionlint, yamllint, ShellCheck, Ruff, MyPy, pytest and coverage when applicable |
+| [security.yml](.github/workflows/security.yml) | Push, PR, weekly schedule, manual | Gitleaks, pip-audit, Bandit, CodeQL and dependency license report |
+| [release.yml](.github/workflows/release.yml) | Version tag, manual | Build, validate and publish to TestPyPI/PyPI with OIDC |
+| [docker.yml](.github/workflows/docker.yml) | Push, PR, tag, manual | Build Docker images; publish only for version tags or explicit manual opt-in |
+| [docs.yml](.github/workflows/docs.yml) | Docs changes, PR, manual | MkDocs validation and GitHub Pages deployment |
+| [deps-update.yml](.github/workflows/deps-update.yml) | Weekly schedule, manual | Dependency audit/report; Dependabot owns update PRs |
+| [automation.yml](.github/workflows/automation.yml) | Issues, PRs, reviews, weekly schedule | Labels, size labels, welcome messages, stale management and guarded Dependabot auto-merge |
+| [performance.yml](.github/workflows/performance.yml) | Push, PR, manual | Optional benchmarks, package-size and coverage reports |
+| [notifications.yml](.github/workflows/notifications.yml) | Workflow completion, weekly schedule, manual | Workflow summaries, optional Slack alerts and weekly report |
+| [_reusable-setup.yml](.github/workflows/_reusable-setup.yml) | `workflow_call` | Reusable Python setup, Ruff and test job |
+| [_check-actions-enabled.yml](.github/workflows/_check-actions-enabled.yml) | `workflow_call` | Reusable reporting guard; callers must still gate their own jobs |
 
-## 🗂️ Structure
+## Quick start
 
-```
-.
-├── .github/
-│   ├── workflows/
-│   │   ├── ci.yml                  # CI — Tests & Qualité
-│   │   ├── release.yml             # CD — Release & Publish PyPI
-│   │   ├── security.yml            # Sécurité (SAST, audit, secrets)
-│   │   ├── deps-update.yml         # Mise à jour des dépendances
-│   │   ├── docs.yml                # Documentation & CHANGELOG
-│   │   ├── automation.yml          # Gestion issues & PRs
-│   │   ├── performance.yml         # Benchmarks & couverture
-│   │   ├── docker.yml              # Build & push Docker
-│   │   ├── notifications.yml       # Alertes & rapports
-│   │   └── _reusable-setup.yml     # Workflow réutilisable
-│   ├── ISSUE_TEMPLATE/
-│   │   ├── bug_report.yml
-│   │   └── feature_request.yml
-│   ├── PULL_REQUEST_TEMPLATE/
-│   │   └── pull_request_template.md
-│   ├── dependabot.yml              # Config Dependabot
-│   └── labeler.yml                 # Auto-labels PRs
-├── scripts/
-│   └── setup-repo.sh               # Script de config initiale
-└── cliff.toml                      # Config changelog (git-cliff)
-```
+### 1. Copy the templates
 
-## 🚀 Démarrage rapide
+Copy `.github/`, `scripts/setup-repo.sh` and `cliff.toml` into the target repository. Adapt Python versions, test paths, package metadata and documentation settings to that project.
 
-### 1. Copier dans votre projet
+### 2. Enable workflows explicitly
+
+All workflow jobs are **disabled by default**. In the target repository, open:
+
+**Settings → Secrets and variables → Actions → Variables → New repository variable**
+
+Create this repository variable:
+
+| Name | Value | Effect |
+|---|---|---|
+| `ENABLE_GITHUB_ACTIONS` | `true` | Enables the jobs in this template |
+| `ENABLE_GITHUB_ACTIONS` | `false` or unset | Keeps jobs disabled |
+
+This is a GitHub **variable**, not a secret. The default is intentionally fail-closed: an unset variable does not enable automation.
+
+### 3. Configure optional integrations
+
+| Secret / setting | Used by | Required |
+|---|---|---|
+| `SLACK_WEBHOOK_URL` | Slack failure notifications | No |
+| Codecov integration | Coverage upload | No |
+| TestPyPI trusted publisher | TestPyPI release | Only if publishing there |
+| PyPI trusted publisher | PyPI release | Only if publishing there |
+| GitHub Pages source = GitHub Actions | Docs deployment | Only if deploying docs |
+
+For PyPI, configure Trusted Publishing on PyPI using the repository, workflow file `.github/workflows/release.yml`, and environment `pypi` (and `testpypi` for TestPyPI). No long-lived PyPI API token is needed.
+
+### 4. Docker publishing behavior
+
+- Pull requests and ordinary branch pushes build without publishing.
+- Version tags matching `v*.*.*` publish to GHCR.
+- Manual runs publish only when the `push` input is explicitly checked.
+- Trivy and the smoke test run only after an image has been published.
+
+### 5. Dependency updates
+
+Dependabot is the single source of automated dependency update PRs. Configure its ecosystems in [dependabot.yml](.github/dependabot.yml). The `deps-update.yml` workflow provides an audit/report and does not create a second competing update PR stream.
+
+### 6. Repository setup helper
+
+Run with GitHub CLI authenticated and repository administration permissions:
 
 ```bash
-# Copier tous les fichiers .github/ dans votre repo
-cp -r .github/ /path/to/your/project/
-cp cliff.toml /path/to/your/project/
+bash scripts/setup-repo.sh owner/repository
 ```
 
-### 2. Configurer le repo GitHub
+The script is fail-fast: API or permission errors are reported rather than silently treated as success. Review the required status-check name before enabling branch protection on an existing repository.
 
-```bash
-# Prérequis : gh CLI installé et authentifié
-bash scripts/setup-repo.sh owner/mon-repo
-```
+## Design and security principles
 
-### 3. Configurer les secrets nécessaires
+- Jobs are gated by `vars.ENABLE_GITHUB_ACTIONS == 'true'`; there is no implicit `true` fallback.
+- Workflow permissions are read-only by default and elevated only for jobs that need them.
+- Publishing is opt-in and separated from build/validation.
+- Python package jobs are conditional on project files being present.
+- Dependabot owns dependency update PRs; the maintenance workflow does not duplicate them.
+- User-controlled inputs are validated before being interpolated into shell commands.
+- Reusable workflows use `workflow_call` and should be invoked with explicit inputs.
 
-Dans **Settings → Secrets and variables → Actions** :
+## Customization checklist
 
-| Secret | Requis pour | Description |
-|---|---|---|
-| `SLACK_WEBHOOK_URL` | `notifications.yml` | Webhook Slack (optionnel) |
-| `CODECOV_TOKEN` | `ci.yml` | Token Codecov (optionnel) |
-| `ENABLE_GITHUB_ACTIONS` | `true` | Active tous les workflows |
-| `ENABLE_GITHUB_ACTIONS` | `false` | Désactive l'exécution des jobs |
+- [ ] Set `ENABLE_GITHUB_ACTIONS=true` only after reviewing the copied workflows.
+- [ ] Confirm Python versions and test/source directories.
+- [ ] Add a `pyproject.toml` with a `dev` extra if using the default install command.
+- [ ] Configure PyPI/TestPyPI trusted publishers and GitHub environments.
+- [ ] Configure GitHub Pages if documentation deployment is needed.
+- [ ] Review permissions and third-party actions before production use.
+- [ ] Configure branch protection and required checks for the target repository.
+- [ ] Test a pull request before enabling automated publishing or auto-merge.
 
-> **Note :** PyPI utilise le **Trusted Publishing** (OIDC) — aucun token PyPI à stocker.
+## Conventional commits and changelog
 
-### 4. Activer GitHub Pages
+The release workflow uses [git-cliff](https://git-cliff.org/) and `cliff.toml`. Recommended prefixes include `feat:`, `fix:`, `perf:`, `docs:`, `refactor:` and `chore:`.
 
-Dans **Settings → Pages** :
-- Source : **GitHub Actions**
+## References
 
----
-
-## ⚙️ Personnalisation
-
-### CI (`ci.yml`)
-
-```yaml
-# Adapter la matrice Python
-matrix:
-  python-version: ["3.11", "3.12"]  # Ajouter 3.13 si besoin
-```
-
-### Dependabot (`dependabot.yml`)
-
-```yaml
-# Changer la fréquence
-schedule:
-  interval: "daily"  # ou "weekly", "monthly"
-```
-
-### CHANGELOG (`cliff.toml`)
-
-Le projet utilise les **Conventional Commits** :
-- `feat:` → ✨ Nouvelles fonctionnalités
-- `fix:` → 🐛 Corrections
-- `perf:` → ⚡ Performances
-- `docs:` → 📚 Documentation
-- `chore(deps):` → 📦 Dépendances
-
-### Désactiver temporairement les workflows
-
-Pour bloquer toutes les automatisations sans supprimer les fichiers `.github/workflows` :
-
-```yaml
-ENABLE_GITHUB_ACTIONS=false
-```
-
-Les workflows resteront visibles mais leurs jobs seront ignorés.
----
-
-## 📊 Vue d'ensemble des déclencheurs
-
-```
-Push main  ──→ CI + Security + Docs + Docker + Notifications
-Push tag   ──→ Release + Docker + GitHub Release
-PR         ──→ CI + Security + Auto-labels + Size check
-Schedule   ──→ Deps update (lundi 6h) + Rapport (lundi 9h) + Stale
-Manual     ──→ Tous les workflows (si ENABLE_GITHUB_ACTIONS=true)
-```
-
----
-
-## 🔗 Ressources
-
-- [GitHub Actions Documentation](https://docs.github.com/en/actions)
-- [GitHub Marketplace](https://github.com/marketplace?type=actions)
-- [git-cliff](https://git-cliff.org/)
-- [Trusted Publishing PyPI](https://docs.pypi.org/trusted-publishers/)
+- [GitHub Actions documentation](https://docs.github.com/en/actions)
+- [GitHub Actions security hardening](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions)
+- [PyPI Trusted Publishers](https://docs.pypi.org/trusted-publishers/)
+- [Dependabot configuration](https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file)
