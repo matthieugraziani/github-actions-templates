@@ -74,6 +74,19 @@ bash scripts/setup-repo.sh owner/repository
 
 The script is fail-fast: API or permission errors are reported rather than silently treated as success. Review the required status-check name before enabling branch protection on an existing repository.
 
+## What is validated in this template repository
+
+This repository intentionally contains workflow templates rather than a Python package or a Docker application. A green workflow run therefore does not mean every optional job executed:
+
+- The template-validation job runs actionlint, yamllint, ShellCheck and Python syntax checks.
+- Ruff, MyPy, pytest and coverage are skipped here because this repository has no `pyproject.toml` or `tests/` package to validate.
+- Benchmarks and package-size checks are skipped when their Python project inputs are absent.
+- Docker build, image publication, Trivy and image-pull checks require a `Dockerfile` and the relevant publish trigger.
+- Release publication requires a real Python package (`pyproject.toml`), a matching version tag or an explicit manual run, and the corresponding Trusted Publisher configuration.
+- MkDocs build and deployment require a `mkdocs.yml` configuration; Markdown link checks can run independently on pull requests.
+
+A successful run with skipped optional steps confirms the template workflow itself completed; it does not certify the skipped application-specific functionality. Validate those paths in a representative Python project before relying on them in production.
+
 ## Design and security principles
 
 - Jobs are gated by `vars.ENABLE_GITHUB_ACTIONS == 'true'`; there is no implicit `true` fallback.
