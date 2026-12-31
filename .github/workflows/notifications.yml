@@ -36,12 +36,13 @@ jobs:
     if: vars.ENABLE_GITHUB_ACTIONS == 'true' && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
     name: Slack failure notification
     runs-on: ubuntu-latest
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:
       - name: Send Slack notification when configured
         if: env.SLACK_WEBHOOK_URL != ''
         uses: slackapi/slack-github-action@v4
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
         with:
           payload: |
